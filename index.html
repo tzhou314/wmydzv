@@ -200,6 +200,7 @@ main{position:relative;z-index:1;padding:8px 18px 120px;max-width:1180px;margin:
 .wm-kind{font-size:10px;color:var(--muted);border:1px solid var(--stroke);border-radius:7px;padding:2px 6px;white-space:nowrap}
 .wm-slot.on{border-color:#4f9dff;box-shadow:0 0 0 2px rgba(79,157,255,.25)}
 .addrow{display:flex;gap:8px}.addrow .mini-btn{flex:1;justify-content:center;padding:10px}
+@media (pointer:coarse){input:not([type=range]):not([type=file]),select,textarea{font-size:16px!important}}
 .lp-tip{font-size:11px;color:var(--muted);text-align:center;margin-top:7px}
 .stat{font-size:10.5px;color:var(--faint);line-height:1.7;margin-top:8px}
 
@@ -240,6 +241,7 @@ main{position:relative;z-index:1;padding:8px 18px 120px;max-width:1180px;margin:
 <div class="fab-menu glass-2" id="fabMenu">
   <button data-a="newTpl"><svg class="i" viewBox="0 0 24 24"><rect x="4" y="2" width="16" height="20" rx="3"/><path d="M12 8v8M8 12h8"/></svg>新建套壳模板</button>
   <button data-a="newFolder"><svg class="i" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>新建文件夹</button>
+  <button data-a="stamps"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="14" width="18" height="5" rx="1.5"/><rect x="14" y="4" width="7" height="7" rx="1.5"/></svg>局部水印库</button>
   <hr>
   <button data-a="export"><svg class="i" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 17v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>导出数据</button>
   <button data-a="import"><svg class="i" viewBox="0 0 24 24"><path d="M12 15V3M7 8l5-5 5 5"/><path d="M4 17v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>导入数据</button>
@@ -295,9 +297,10 @@ const DB={ ok:false, db:null,
 };
 
 /* ===================== 状态 ===================== */
-let S={folders:[],templates:[],folder:null,view:'g3',q:'',theme:'light'};
+let S={folders:[],templates:[],stamps:[],folder:null,view:'g3',q:'',theme:'light'};
+const snap=()=>({folders:S.folders,templates:S.templates,stamps:S.stamps,view:S.view,theme:S.theme});
 let saveTimer=null;
-const save=()=>{clearTimeout(saveTimer);saveTimer=setTimeout(()=>DB.set({folders:S.folders,templates:S.templates,view:S.view,theme:S.theme}),180)};
+const save=()=>{clearTimeout(saveTimer);saveTimer=setTimeout(()=>DB.set(snap()),180)};
 
 /* ===================== 图片工具 ===================== */
 function loadImg(src){return new Promise((res,rej)=>{const im=new Image();im.onload=()=>res(im);im.onerror=()=>rej(new Error('图片加载失败'));im.src=src})}
@@ -345,7 +348,7 @@ function showAsImg(canvas,box,maxH){
     const old=box.querySelector('img[data-blob]');if(old)URL.revokeObjectURL(old.src);
     const im=new Image();im.dataset.blob='1';im.src=URL.createObjectURL(b);im.alt='成品';im.style.maxHeight=maxH+'px';
     box.innerHTML='';
-    if(box.id==='ePreview'){const w=document.createElement('div');w.className='pv-wrap';w.appendChild(im);const ov=document.createElement('div');ov.className='pv-ov';ov.id='eOv';w.appendChild(ov);box.appendChild(w);im.onload=()=>drawOv()}
+    if(box.id==='uPreview'){const w=document.createElement('div');w.className='pv-wrap';w.appendChild(im);const ov=document.createElement('div');ov.className='pv-ov';ov.id='uOv';w.appendChild(ov);box.appendChild(w);im.onload=()=>drawOv()}
     else box.appendChild(im);
     res();
   },'image/png')});
@@ -388,7 +391,7 @@ function lwGeom(lw,IW,IH,iw,ih){
   if(lw.kind==='bar'){const w=IW,h=w*ih/iw;return{x:0,y:(lw.y||0)*IH,w,h}}
   const w=(lw.s||.2)*IW,h=w*ih/iw;return{x:(lw.x||0)*IW,y:(lw.y||0)*IH,w,h};
 }
-async function compose(tpl,userData){
+async function compose(tpl,userData,locals){
   const shell=await loadImg(tpl.shell.data);
   const W=tpl.shell.w,H=tpl.shell.h,r=tpl.rect;
   const out=document.createElement('canvas');out.width=W;out.height=H;
@@ -407,7 +410,7 @@ async function compose(tpl,userData){
     drawCover(ix,m,0,0,inner.width,inner.height);
     ix.restore();
   }
-  for(const lw of (tpl.locals||[])){
+  for(const lw of (locals||[])){
     if(!lw||!lw.data)continue;
     const m=await loadImg(lw.data),g=lwGeom(lw,inner.width,inner.height,m.naturalWidth,m.naturalHeight);
     ix.save();ix.globalAlpha=Number(lw.opacity??1);ix.globalCompositeOperation=lw.mode||'source-over';
@@ -488,7 +491,7 @@ function render(){
   grid.innerHTML=items.map(it=>{
     const isF=it.type==='f',d=it.d;
     const cover=isF?folderCover(d):d.preview;
-    const tag=isF?`${S.templates.filter(t=>t.folder===d.id).length} 个`:`${(d.watermarks||[]).filter(w=>w&&w.data).length+(d.locals||[]).filter(w=>w&&w.data).length} 层水印`;
+    const tag=isF?`${S.templates.filter(t=>t.folder===d.id).length} 个`:`${(d.watermarks||[]).filter(w=>w&&w.data).length} 层水印`;
     return `<div class="card glass" data-type="${it.type}" data-id="${d.id}">
       <div class="cover">${cover?`<img src="${cover}" alt="">`:`<div class="ph">${isF?'文件夹':'暂无预览'}</div>`}
         ${isF?`<div class="fmark">${ic('folder',15)}</div>`:''}
@@ -595,7 +598,6 @@ async function openEditor(id){
   E={ id:t?t.id:null, name:t?t.name:'', folder:t?(t.folder||null):S.folder,
     shell:t?{...t.shell}:null, rect:t?{...t.rect}:null,
     watermarks:t?JSON.parse(JSON.stringify((t.watermarks||[]).filter(w=>w&&w.data))):[],
-    locals:t?JSON.parse(JSON.stringify((t.locals||[]).filter(w=>w&&w.data))):[], sel:null,
     test:null, canvas:null, shellImg:null };
   if(!E.watermarks.length)E.watermarks.push({data:null,mode:'multiply',opacity:1});
   SA=null;LF=null;
@@ -635,11 +637,6 @@ function editorHTML(){
         <div id="eWm"></div>
         <p class="m-tip" style="margin-top:4px">水印会按「铺满裁切」方式完全覆盖图片，再按所选混合模式叠加。留空则不加该层。</p>
       </div>
-      <div class="panel" style="margin-top:12px">
-        <h3>${ic('img',15)}局部水印<span class="sp">可选，叠在全屏水印之上</span></h3>
-        <div id="eLw"></div>
-        <p class="m-tip" style="margin-top:4px">横条：宽度自动对齐屏幕两端，只能上下移动。小水印：可自由移动、调整大小。两种都可以直接在右侧预览图上拖动，也可以用滑块精调。</p>
-      </div>
     </div>
     <div>
       <div class="panel">
@@ -649,7 +646,6 @@ function editorHTML(){
       <div class="panel" style="margin-top:12px">
         <h3>${ic('magic',15)}合成预览<span class="sp">套壳在最上层</span></h3>
         <div class="preview-box" id="ePreview"></div>
-        <div class="lp-tip" id="eLwTip" style="display:none">在预览图上拖动虚线框调整局部水印，右下角白块调整大小</div>
         <div class="stat" id="eStat">图层：用户图片 → 水印 1…N → 套壳图</div>
       </div>
     </div>
@@ -659,7 +655,7 @@ function editorHTML(){
     <button class="btn" id="eDownload">${ic('down')}下载当前图片</button>
     <button class="btn primary" id="eSave">${ic('save')}保存模板并生成预览</button>
   </div>`,{wide:true});
-  renderWm();renderLw();
+  renderWm();
   $('#eName').oninput=e=>{E.name=e.target.value};
   $('#eShell').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
     try{const r=await fileToRaw(f);E.shell={data:r.data,w:r.w,h:r.h};E.shellImg=await loadImg(r.data);
@@ -706,10 +702,9 @@ function renderWm(){
 }
 let pvTimer=null;
 function refreshPreviewDebounced(){clearTimeout(pvTimer);pvTimer=setTimeout(refreshPreview,180)}
-async function tplFromE(){return {shell:E.shell,rect:E.rect,watermarks:E.watermarks.filter(w=>w&&w.data),locals:E.locals.filter(w=>w&&w.data)}}
+async function tplFromE(){return {shell:E.shell,rect:E.rect,watermarks:E.watermarks.filter(w=>w&&w.data)}}
 async function refreshPreview(){
   if(!E||!E.shell||!E.rect)return null;
-  (E.locals||[]).forEach(w=>{if(w.data)clampLw(w)});
   try{
     const c=await compose(await tplFromE(),E.test);
     E.canvas=c;
@@ -727,10 +722,9 @@ async function saveTemplate(){
   const t={id:E.id||uid(),name,folder:E.folder||null,
     shell:{...E.shell},rect:{...E.rect},
     watermarks:E.watermarks.filter(w=>w&&w.data).map(w=>({name:w.name||'',data:w.data,mode:w.mode,opacity:w.opacity})),
-    locals:E.locals.filter(w=>w&&w.data).map(w=>({...w})),
     preview,created:Date.now()};
   if(E.id)S.templates[S.templates.findIndex(x=>x.id===E.id)]=t;else S.templates.push(t);
-  const saved=await DB.set({folders:S.folders,templates:S.templates,view:S.view,theme:S.theme});
+  const saved=await DB.set(snap());
   closeModal();render();
   toast(saved?'模板已保存，预览已生成':'已保存到当前会话（存储空间不足，建议导出数据备份）');
 }
@@ -941,119 +935,169 @@ function nudge(v){
   E.rect={x:L,y:T,w:R-L,h:B-T};LF=focusFor(NS);drawSel();showLoupe();hideLoupeSoon();refreshPreviewDebounced();
 }
 
-/* ===================== 局部水印（横条 / 小水印） ===================== */
+/* ===================== 局部水印库 =====================
+   S.stamps：保存下来的横条 / 小水印素材，带上次使用的位置与混合设置 */
+const DEF={bar:{y:.8},spot:{x:.7,y:.05,s:.22}};
+const kindName=k=>k==='bar'?'横条':'小水印';
+async function newStamp(kind,file){
+  const r=await fileToRaw(file);
+  const st={id:uid(),kind,name:file.name.replace(/\.[^.]+$/,'').slice(0,24)||kindName(kind),data:r.data,w:r.w,h:r.h,mode:'source-over',opacity:1,pos:{...DEF[kind]},created:Date.now()};
+  S.stamps.push(st);save();return st;
+}
+function stampLib(){
+  const body=()=>S.stamps.length?S.stamps.map((w,i)=>`
+    <div class="wm-slot">
+      <div class="wm-top">
+        <img src="${w.data}" alt="">
+        <input class="wm-name" data-stname="${i}" maxlength="24" value="${esc(w.name||'')}" placeholder="${kindName(w.kind)}">
+        <span class="wm-kind">${kindName(w.kind)}</span>
+        <button class="mini-btn" data-stdel="${i}" style="color:var(--danger)">删除</button>
+      </div>
+      <div class="wm-ctl">
+        <select data-stmode="${i}">${MODES.map(([v,nm])=>`<option value="${v}" ${w.mode===v?'selected':''}>${nm}</option>`).join('')}</select>
+        <label class="rng">不透明 <input type="range" min="5" max="100" value="${Math.round((w.opacity??1)*100)}" data-stop="${i}"><span data-stopv="${i}">${Math.round((w.opacity??1)*100)}%</span></label>
+      </div>
+    </div>`).join(''):`<div class="empty" style="padding:26px 10px">还没有局部水印，点下面的按钮上传</div>`;
+  openModal(`${head('局部水印库')}
+    <p class="m-tip" style="margin:0 0 10px">这里存的横条和小水印，可以在「一键套壳」之后按需添加。混合模式和不透明度是默认值，使用时还能再调；位置会记住上一次导出时的设置。</p>
+    <div id="stList">${body()}</div>
+    <div class="addrow" style="margin-top:4px">
+      <label class="mini-btn upload" style="border-style:solid">${ic('plus',13)}上传横条<input type="file" id="stBar" accept="image/*"></label>
+      <label class="mini-btn upload" style="border-style:solid">${ic('plus',13)}上传小水印<input type="file" id="stSpot" accept="image/*"></label>
+    </div>
+    <div class="m-actions"><button class="btn primary" data-close>完成</button></div>`);
+  const bind=()=>{
+    $$('[data-stname]').forEach(el=>el.oninput=()=>{S.stamps[+el.dataset.stname].name=el.value;save()});
+    $$('[data-stmode]').forEach(el=>el.onchange=()=>{S.stamps[+el.dataset.stmode].mode=el.value;save()});
+    $$('[data-stop]').forEach(el=>el.oninput=()=>{S.stamps[+el.dataset.stop].opacity=el.value/100;$(`[data-stopv="${el.dataset.stop}"]`).textContent=el.value+'%';save()});
+    $$('[data-stdel]').forEach(el=>el.onclick=()=>{S.stamps.splice(+el.dataset.stdel,1);save();redraw()});
+  };
+  const redraw=()=>{$('#stList').innerHTML=body();bind()};
+  const up=kind=>async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{await newStamp(kind,f);redraw();toast('已存入水印库')}catch(err){toast('图片读取失败',true)}};
+  $('#stBar').onchange=up('bar');$('#stSpot').onchange=up('spot');bind();
+}
+
+/* ===================== 局部水印几何与拖动（一键套壳里使用） ===================== */
 function lwLimits(lw){
-  /* 返回可移动范围（比例），保证水印不超出内容窗口 */
-  if(!E.rect)return{mx:1,my:1};
-  const IW=Math.round(E.rect.w),IH=Math.round(E.rect.h),g=lwGeom({...lw,x:0,y:0},IW,IH);
+  const r=U.tpl.rect,IW=Math.round(r.w),IH=Math.round(r.h),g=lwGeom({...lw,x:0,y:0},IW,IH);
   return{mx:Math.max(0,1-g.w/IW),my:Math.max(0,1-g.h/IH)};
 }
 function clampLw(lw){const L=lwLimits(lw);lw.y=Math.max(0,Math.min(L.my,lw.y||0));if(lw.kind!=='bar')lw.x=Math.max(0,Math.min(L.mx,lw.x||0));}
-function addLw(kind){
-  const n=E.locals.filter(w=>w.kind===kind).length+1;
-  const lw=kind==='bar'?{id:uid(),kind,name:'横条 '+n,data:null,w:0,h:0,mode:'source-over',opacity:1,y:.8}
-                       :{id:uid(),kind,name:'小水印 '+n,data:null,w:0,h:0,mode:'source-over',opacity:1,x:.7,y:.05,s:.22};
-  E.locals.push(lw);E.sel=lw.id;renderLw();
+function addLocal(st){
+  const p=st.pos||DEF[st.kind];
+  const lw={id:uid(),sid:st.id,kind:st.kind,name:st.name,data:st.data,w:st.w,h:st.h,mode:st.mode||'source-over',opacity:st.opacity??1,x:p.x??DEF.spot.x,y:p.y??DEF[st.kind].y,s:p.s??DEF.spot.s};
+  clampLw(lw);U.locals.push(lw);U.sel=lw.id;renderLw();renderUse();
 }
 function renderLw(){
-  const box=$('#eLw');if(!box)return;
-  box.innerHTML=E.locals.map((w,i)=>{
+  const box=$('#uLw');if(!box)return;
+  box.innerHTML=U.locals.map((w,i)=>{
     const L=lwLimits(w),pct=(v,m)=>m>0?Math.round(v/m*1000):0;
-    const sliders=!w.data?'':w.kind==='bar'
-      ?`<label class="rng" style="flex:1 1 100%">上下位置 <input type="range" min="0" max="1000" value="${pct(w.y,L.my)}" data-lwy="${i}"></label>`
+    const sliders=w.kind==='bar'
+      ?`<label class="rng" style="flex:1 1 100%">上下 <input type="range" min="0" max="1000" value="${pct(w.y,L.my)}" data-lwy="${i}"></label>`
       :`<label class="rng" style="flex:1 1 100%">左右 <input type="range" min="0" max="1000" value="${pct(w.x,L.mx)}" data-lwx="${i}"></label>
         <label class="rng" style="flex:1 1 100%">上下 <input type="range" min="0" max="1000" value="${pct(w.y,L.my)}" data-lwy="${i}"></label>
         <label class="rng" style="flex:1 1 100%">大小 <input type="range" min="20" max="1000" value="${Math.round((w.s||.2)*1000)}" data-lws="${i}"><span data-lwsv="${i}">${Math.round((w.s||.2)*100)}%</span></label>`;
-    return `<div class="wm-slot${E.sel===w.id?' on':''}" data-lwslot="${i}">
-      <div class="wm-top">
-        ${w.data?`<img src="${w.data}" alt="">`:`<div class="thumb" style="display:grid;place-items:center;color:var(--faint)">${ic('img',16)}</div>`}
-        <input class="wm-name" data-lwname="${i}" maxlength="24" placeholder="${w.kind==='bar'?'横条':'小水印'}" value="${esc(w.name||'')}">
-        <span class="wm-kind">${w.kind==='bar'?'横条':'小水印'}</span>
-        <button class="mini-btn" data-lwdel="${i}" style="color:var(--danger)">删除</button>
-      </div>
-      <label class="upload" style="margin-top:8px;padding:8px 10px">${ic('img',15)}<i>${w.data?'更换图片':'上传'+(w.kind==='bar'?'横条':'小水印')+'图片'}</i><input type="file" data-lwfile="${i}" accept="image/*"></label>
+    return `<div class="wm-slot${U.sel===w.id?' on':''}" data-lwslot="${i}">
+      <div class="wm-top"><img src="${w.data}" alt=""><span class="nm">${esc(w.name||kindName(w.kind))}</span><span class="wm-kind">${kindName(w.kind)}</span>
+        <button class="mini-btn" data-lwdel="${i}" style="color:var(--danger)">移除</button></div>
       <div class="wm-ctl">
         <select data-lwmode="${i}">${MODES.map(([v,nm])=>`<option value="${v}" ${w.mode===v?'selected':''}>${nm}</option>`).join('')}</select>
         <label class="rng">不透明 <input type="range" min="5" max="100" value="${Math.round((w.opacity??1)*100)}" data-lwop="${i}"><span data-lwopv="${i}">${Math.round((w.opacity??1)*100)}%</span></label>
         ${sliders}
-      </div>
-    </div>`}).join('')+`<div class="addrow"><button class="mini-btn" id="eAddBar">${ic('plus',13)}横条水印</button><button class="mini-btn" id="eAddSpot">${ic('plus',13)}小水印</button></div>`;
-  $('#eAddBar').onclick=()=>addLw('bar');$('#eAddSpot').onclick=()=>addLw('spot');
-  const at=el=>E.locals[+el.dataset[Object.keys(el.dataset)[0]]];
-  $$('[data-lwslot]',box).forEach(el=>el.addEventListener('pointerdown',()=>{const w=E.locals[+el.dataset.lwslot];if(w&&E.sel!==w.id){E.sel=w.id;$$('[data-lwslot]',box).forEach(x=>x.classList.toggle('on',x===el));drawOv()}}));
-  $$('[data-lwname]',box).forEach(el=>el.oninput=()=>{at(el).name=el.value;drawOv()});
-  $$('[data-lwdel]',box).forEach(el=>el.onclick=()=>{E.locals.splice(+el.dataset.lwdel,1);renderLw();refreshPreview()});
-  $$('[data-lwfile]',box).forEach(inp=>inp.onchange=async e=>{const w=at(inp),f=e.target.files[0];e.target.value='';if(!f)return;
-    try{const r=await fileToRaw(f);w.data=r.data;w.w=r.w;w.h=r.h;if(/^(横条|小水印) \d+$/.test(w.name||''))w.name=f.name.replace(/\.[^.]+$/,'').slice(0,24);clampLw(w);E.sel=w.id;renderLw();refreshPreview()}catch(err){toast('图片读取失败',true)}});
-  $$('[data-lwmode]',box).forEach(el=>el.onchange=()=>{at(el).mode=el.value;refreshPreview()});
-  $$('[data-lwop]',box).forEach(el=>el.oninput=()=>{const w=at(el);w.opacity=el.value/100;const l=$(`[data-lwopv="${el.dataset.lwop}"]`);if(l)l.textContent=el.value+'%';refreshPreviewDebounced()});
-  $$('[data-lwx]',box).forEach(el=>el.oninput=()=>{const w=at(el);w.x=el.value/1000*lwLimits(w).mx;E.sel=w.id;drawOv();refreshPreviewDebounced()});
-  $$('[data-lwy]',box).forEach(el=>el.oninput=()=>{const w=at(el);w.y=el.value/1000*lwLimits(w).my;E.sel=w.id;drawOv();refreshPreviewDebounced()});
-  $$('[data-lws]',box).forEach(el=>el.oninput=()=>{const w=at(el),i=el.dataset.lws;w.s=el.value/1000;clampLw(w);const l=$(`[data-lwsv="${i}"]`);if(l)l.textContent=Math.round(w.s*100)+'%';E.sel=w.id;drawOv();refreshPreviewDebounced()});
+      </div></div>`}).join('');
+  const pick=$('#uPick');
+  if(pick)pick.innerHTML=(S.stamps.length?S.stamps.map((st,i)=>`<button class="mini-btn" data-pick="${i}"><img src="${st.data}" alt="" style="width:22px;height:22px;object-fit:contain;border-radius:5px">${esc(st.name||kindName(st.kind))}</button>`).join(''):'<span class="stat" style="margin:0">水印库还是空的，可以直接上传：</span>')+
+    `<label class="mini-btn upload" style="width:auto;border-style:solid">${ic('plus',13)}新横条<input type="file" id="uNewBar" accept="image/*"></label><label class="mini-btn upload" style="width:auto;border-style:solid">${ic('plus',13)}新小水印<input type="file" id="uNewSpot" accept="image/*"></label>`;
+  $$('[data-pick]').forEach(b=>b.onclick=()=>addLocal(S.stamps[+b.dataset.pick]));
+  const up=kind=>async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{const st=await newStamp(kind,f);addLocal(st);toast('已添加，并存入水印库')}catch(err){toast('图片读取失败',true)}};
+  if($('#uNewBar')){$('#uNewBar').onchange=up('bar');$('#uNewSpot').onchange=up('spot')}
+  const at=el=>U.locals[+el.dataset[Object.keys(el.dataset)[0]]];
+  $$('[data-lwslot]',box).forEach(el=>el.addEventListener('pointerdown',()=>{const w=U.locals[+el.dataset.lwslot];if(w&&U.sel!==w.id){U.sel=w.id;$$('[data-lwslot]',box).forEach(x=>x.classList.toggle('on',x===el));drawOv()}}));
+  $$('[data-lwdel]',box).forEach(el=>el.onclick=()=>{U.locals.splice(+el.dataset.lwdel,1);renderLw();renderUse()});
+  $$('[data-lwmode]',box).forEach(el=>el.onchange=()=>{at(el).mode=el.value;renderUse()});
+  $$('[data-lwop]',box).forEach(el=>el.oninput=()=>{const w=at(el);w.opacity=el.value/100;$(`[data-lwopv="${el.dataset.lwop}"]`).textContent=el.value+'%';renderUseDeb()});
+  $$('[data-lwx]',box).forEach(el=>el.oninput=()=>{const w=at(el);w.x=el.value/1000*lwLimits(w).mx;U.sel=w.id;drawOv();renderUseDeb()});
+  $$('[data-lwy]',box).forEach(el=>el.oninput=()=>{const w=at(el);w.y=el.value/1000*lwLimits(w).my;U.sel=w.id;drawOv();renderUseDeb()});
+  $$('[data-lws]',box).forEach(el=>el.oninput=()=>{const w=at(el);w.s=el.value/1000;clampLw(w);$(`[data-lwsv="${el.dataset.lws}"]`).textContent=Math.round(w.s*100)+'%';U.sel=w.id;drawOv();renderUseDeb()});
   drawOv();
 }
 function syncLwSliders(w){
-  const i=E.locals.indexOf(w),L=lwLimits(w),f=(v,m)=>m>0?Math.round(v/m*1000):0;
+  const i=U.locals.indexOf(w),L=lwLimits(w),f=(v,m)=>m>0?Math.round(v/m*1000):0;
   const x=$(`[data-lwx="${i}"]`),y=$(`[data-lwy="${i}"]`);if(x)x.value=f(w.x,L.mx);if(y)y.value=f(w.y,L.my);
   const s=$(`[data-lws="${i}"]`),sv=$(`[data-lwsv="${i}"]`);if(s){s.value=Math.round(w.s*1000);if(sv)sv.textContent=Math.round(w.s*100)+'%'}
 }
 function drawOv(){
-  const ov=$('#eOv'),tip=$('#eLwTip'),list=E&&E.rect&&E.shell?E.locals.filter(w=>w.data):[];
-  if(tip)tip.style.display=list.length?'block':'none';
+  const ov=$('#uOv'),tip=$('#uLwTip');if(!U)return;
+  if(tip)tip.style.display=U.locals.length?'block':'none';
   if(!ov)return;
   const im=ov.previousElementSibling;if(!im||!im.clientWidth){ov.innerHTML='';return}
-  const k=im.clientWidth/E.shell.w,r=E.rect,IW=Math.round(r.w),IH=Math.round(r.h),ox=Math.round(r.x),oy=Math.round(r.y);
-  ov.innerHTML=list.map(w=>{const g=lwGeom(w,IW,IH);
-    return `<div class="lw ${w.kind}${E.sel===w.id?' on':''}" data-lwid="${w.id}" style="left:${(ox+g.x)*k}px;top:${(oy+g.y)*k}px;width:${g.w*k}px;height:${g.h*k}px"><span class="tg">${esc(w.name||'')}</span>${w.kind==='spot'?'<div class="rz"></div>':''}</div>`}).join('');
+  const k=im.clientWidth/U.tpl.shell.w,r=U.tpl.rect,IW=Math.round(r.w),IH=Math.round(r.h),ox=Math.round(r.x),oy=Math.round(r.y);
+  ov.innerHTML=U.locals.map(w=>{const g=lwGeom(w,IW,IH);
+    return `<div class="lw ${w.kind}${U.sel===w.id?' on':''}" data-lwid="${w.id}" style="left:${(ox+g.x)*k}px;top:${(oy+g.y)*k}px;width:${g.w*k}px;height:${g.h*k}px"><span class="tg">${esc(w.name||'')}</span>${w.kind==='spot'?'<div class="rz"></div>':''}</div>`}).join('');
   $$('.lw',ov).forEach(el=>{
-    const w=E.locals.find(x=>x.id===el.dataset.lwid);if(!w)return;
+    const w=U.locals.find(x=>x.id===el.dataset.lwid);if(!w)return;
     let st=null;
     el.addEventListener('pointerdown',e=>{
       e.preventDefault();e.stopPropagation();
-      if(E.sel!==w.id){E.sel=w.id;$$('.lw',ov).forEach(x=>x.classList.toggle('on',x===el));$$('[data-lwslot]').forEach(x=>x.classList.toggle('on',E.locals[+x.dataset.lwslot]===w))}
+      if(U.sel!==w.id){U.sel=w.id;$$('.lw',ov).forEach(x=>x.classList.toggle('on',x===el));$$('[data-lwslot]').forEach(x=>x.classList.toggle('on',U.locals[+x.dataset.lwslot]===w))}
       st={px:e.clientX,py:e.clientY,x:w.x||0,y:w.y||0,s:w.s||.2,rz:!!e.target.closest('.rz')};el.setPointerCapture(e.pointerId);
     });
     el.addEventListener('pointermove',e=>{
       if(!st)return;
       const dx=(e.clientX-st.px)/k/IW,dy=(e.clientY-st.py)/k/IH;
-      if(st.rz&&w.kind==='spot'){w.s=Math.max(.02,Math.min(1,st.s+dx));}
-      else{w.y=st.y+dy;if(w.kind!=='bar')w.x=st.x+dx;}
+      if(st.rz&&w.kind==='spot')w.s=Math.max(.02,Math.min(1,st.s+dx));
+      else{w.y=st.y+dy;if(w.kind!=='bar')w.x=st.x+dx}
       clampLw(w);
       const g=lwGeom(w,IW,IH);el.style.left=(ox+g.x)*k+'px';el.style.top=(oy+g.y)*k+'px';el.style.width=g.w*k+'px';el.style.height=g.h*k+'px';
       syncLwSliders(w);
     });
-    const end=()=>{if(st){st=null;refreshPreview()}};
+    const end=()=>{if(st){st=null;renderUse()}};
     el.addEventListener('pointerup',end);el.addEventListener('pointercancel',end);
   });
 }
 
-/* ===================== 一键使用 ===================== */
-let U=null;
+/* ===================== 一键套壳 =====================
+   上传截图 → 自动套全屏水印 + 套壳 → 可直接下载，也可展开「添加局部水印」继续编辑 */
+let U=null,useTimer=null;
+const renderUseDeb=()=>{clearTimeout(useTimer);useTimer=setTimeout(renderUse,200)};
 async function useTemplate(id){
   const t=S.templates.find(x=>x.id===id);if(!t)return;
-  U={tpl:t,img:null,canvas:null};
-  openModal(`${head('一键加水印套壳 · '+t.name)}
-    <label class="m-label">上传截图 / 图片</label>
-    <label class="upload">${ic('img',17)}<i id="uName">点击选择图片</i><input type="file" id="uFile" accept="image/*"></label>
-    <div class="preview-box" id="uPreview" style="margin-top:12px;min-height:260px"></div><div class="lp-tip">手机上可直接长按预览图「存储到照片」</div>
-    <div class="stat">自动套用：${(t.watermarks||[]).filter(w=>w&&w.data).length} 层全屏水印${(t.locals||[]).filter(w=>w&&w.data).length?' + '+(t.locals||[]).filter(w=>w&&w.data).length+' 个局部水印':''} → 框选位置 → 套壳图置顶</div>
-    <div class="m-actions"><button class="btn" data-close>关闭</button><button class="btn primary" id="uDown">${ic('down')}下载成品 PNG</button></div>`);
+  U={tpl:t,img:null,canvas:null,locals:[],sel:null,editing:false};
+  openModal(`${head('一键套壳 · '+t.name)}
+    <label class="upload">${ic('img',17)}<i id="uName">点击选择截图 / 图片</i><input type="file" id="uFile" accept="image/*"></label>
+    <div class="preview-box" id="uPreview" style="margin-top:12px;min-height:260px"></div>
+    <div class="lp-tip">手机上可直接长按预览图「存储到照片」</div>
+    <div class="lp-tip" id="uLwTip" style="display:none">拖动虚线框移动局部水印，小水印拖右下角白块调整大小</div>
+    <div class="stat">已套用：${(t.watermarks||[]).filter(w=>w&&w.data).length} 层全屏水印 → 套壳图置顶</div>
+    <div class="panel" id="uLwSec" style="margin-top:12px;display:none">
+      <h3>${ic('layers',15)}局部水印<span class="sp">只作用于这一张</span></h3>
+      <div id="uLw"></div>
+      <div class="rowline" id="uPick" style="margin-top:4px"></div>
+    </div>
+    <div class="m-actions"><button class="btn" data-close>关闭</button><button class="btn" id="uEdit">${ic('plus')}局部水印</button><button class="btn primary" id="uDown">${ic('down')}下载 PNG</button></div>`,{onClose:()=>{U=null}});
   $('#uFile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
     try{const r=await fileToRaw(f);U.img=r.data;$('#uName').textContent=f.name;await renderUse()}catch(err){toast('图片读取失败',true)}};
-  $('#uDown').onclick=()=>{if(U.canvas)downloadCanvas(U.canvas,(t.name||'成品')+'-套壳.png');else toast('请先上传图片',true)};
+  $('#uEdit').onclick=()=>{U.editing=!U.editing;$('#uLwSec').style.display=U.editing?'block':'none';$('#uEdit').classList.toggle('primary',false);if(U.editing){renderLw();$('#uLwSec').scrollIntoView({behavior:'smooth',block:'nearest'})}};
+  $('#uDown').onclick=async()=>{
+    if(!U.img){toast('请先上传图片',true);return}
+    const c=await renderUse();if(!c)return;
+    /* 记住这次的局部水印设置，下次添加同一个水印时直接用 */
+    let ch=false;U.locals.forEach(w=>{const st=S.stamps.find(x=>x.id===w.sid);if(st){st.pos=w.kind==='bar'?{y:w.y}:{x:w.x,y:w.y,s:w.s};st.mode=w.mode;st.opacity=w.opacity;ch=true}});if(ch)save();
+    downloadCanvas(c,(t.name||'成品')+'-套壳.png');
+  };
   renderUse();
 }
 async function renderUse(){
-  const box=$('#uPreview');if(!box)return;
+  const box=$('#uPreview');if(!box||!U)return null;
   try{
-    const c=await compose(U.tpl,U.img);U.canvas=c;
-    await showAsImg(c,box,380);
-  }catch(e){console.warn(e);toast('合成失败',true)}
+    const c=await compose(U.tpl,U.img,U.locals);U.canvas=c;
+    await showAsImg(c,box,380);return c;
+  }catch(e){console.warn(e);toast('合成失败',true);return null}
 }
 
 /* ===================== 数据导入导出 ===================== */
 function exportData(){
-  const data=JSON.stringify({app:'glass-shell-studio',version:1,exportedAt:new Date().toISOString(),folders:S.folders,templates:S.templates});
+  const data=JSON.stringify({app:'glass-shell-studio',version:1,exportedAt:new Date().toISOString(),folders:S.folders,templates:S.templates,stamps:S.stamps});
   saveFile('套壳水印工坊-数据备份.json',new Blob([data],{type:'application/json'}));
 }
 function importDialog(){
@@ -1067,12 +1111,13 @@ function importDialog(){
   const go=async replace=>{
     if(!payload){const t=($('#imTxt').value||'').trim();if(t){try{payload=JSON.parse(t);if(!Array.isArray(payload.templates))throw 0}catch(e){payload=null;toast('粘贴的内容格式不正确',true);return}}}
     if(!payload){toast('请先选择或粘贴备份',true);return}
-    if(replace){S.folders=payload.folders||[];S.templates=payload.templates||[]}
+    if(replace){S.folders=payload.folders||[];S.templates=payload.templates||[];S.stamps=payload.stamps||[]}
     else{
       const ids=new Set(S.folders.map(f=>f.id));(payload.folders||[]).forEach(f=>{if(!ids.has(f.id))S.folders.push(f)});
       const tids=new Set(S.templates.map(t=>t.id));(payload.templates||[]).forEach(t=>{if(!tids.has(t.id))S.templates.push(t)});
+      const sids=new Set(S.stamps.map(t=>t.id));(payload.stamps||[]).forEach(t=>{if(!sids.has(t.id))S.stamps.push(t)});
     }
-    S.folder=null;await DB.set({folders:S.folders,templates:S.templates,view:S.view,theme:S.theme});closeModal();render();toast(replace?'已替换':'已合并');
+    S.folder=null;await DB.set(snap());closeModal();render();toast(replace?'已替换':'已合并');
   };
   $('#imMerge').onclick=()=>go(false);$('#imReplace').onclick=()=>go(true);
 }
@@ -1082,9 +1127,9 @@ function helpDialog(){
    <b style="color:var(--ink)">① 新建模板</b><br>上传一张带透明窗口的套壳图（最上层），上传后会自动贴合透明窗口，也可以在图上拖拽框选。四边各有独立箭头，右下角同时缩放。<br><br>
    <b style="color:var(--ink)">② 检查缝隙</b><br>拖动时左上角有放大镜：蓝色是图片会出现的范围，红色是没盖住、会露出透明的像素。框选下方的「缝隙检测」逐边显示差几像素，可点「一键补齐」，或选「上 / 下 / 左 / 右」用 ±1 按钮逐像素调整（按住连续调）。<br><br>
    <b style="color:var(--ink)">③ 全屏水印</b><br>数量不限，可上下移动调整叠加顺序。水印会铺满裁切、完全覆盖用户图片，并按所选混合模式叠加；可调不透明度。浅色截图推荐「正片叠底 / 正常」，深色截图推荐「滤色 / 柔光」。<br><br>
-   <b style="color:var(--ink)">④ 局部水印</b><br>在「局部水印」一栏点 + 添加，不添加就没有。横条宽度自动对齐屏幕两端，只能上下移动；小水印可自由移动和缩放。都可以直接在预览图上拖动，也可以用滑块精调。水印名称点一下就能改。<br><br>
+   <b style="color:var(--ink)">④ 局部水印</b><br>横条和小水印不放进模板。先在 + 菜单的「局部水印库」里上传保存；套壳时点「局部水印」按需添加。横条宽度自动对齐屏幕两端，只能上下移动；小水印可自由移动和缩放，都能在预览图上直接拖动或用滑块精调。导出后会记住这次的位置和设置。<br><br>
    <b style="color:var(--ink)">⑤ 保存 / 下载</b><br>「保存模板并生成预览」会在主页生成一张封面图；「下载当前图片」直接导出 PNG。套壳图、水印、用户图都按原始像素读取，导出画布分辨率 = 套壳图原始分辨率，不会被压缩。<br><br>
-   <b style="color:var(--ink)">⑥ 一键使用</b><br>点主页预览图，上传新截图即自动完成 水印混合 → 框选位置 → 套壳置顶，下载成品。<br><br>
+   <b style="color:var(--ink)">⑥ 一键套壳</b><br>点主页预览图，上传截图后自动套好全屏水印和套壳，可以直接下载；需要的话点「局部水印」继续添加横条或小水印再下载<br><br>
    <b style="color:var(--ink)">⑦ 整理与迁移</b><br>可建文件夹、设封面、生成副本、移动、重命名、删除；「导出数据 / 导入数据」用于换设备迁移。
    </div>
    <div class="m-actions"><button class="btn primary" data-close>知道了</button></div>`);
@@ -1098,7 +1143,7 @@ function toggleFab(force){
 $('#fab').onclick=e=>{e.stopPropagation();toggleFab()};
 document.addEventListener('click',e=>{if(!e.target.closest('#fabMenu')&&!e.target.closest('#fab'))toggleFab(false)});
 $('#fabMenu').onclick=e=>{const b=e.target.closest('button[data-a]');if(!b)return;toggleFab(false);
-  ({newTpl:()=>openEditor(null),newFolder:()=>folderDialog(null),export:exportData,import:importDialog,help:helpDialog})[b.dataset.a]()};
+  ({stamps:stampLib,newTpl:()=>openEditor(null),newFolder:()=>folderDialog(null),export:exportData,import:importDialog,help:helpDialog})[b.dataset.a]()};
 $('#q').oninput=e=>{S.q=e.target.value;render()};
 $('#viewSeg').onclick=e=>{const b=e.target.closest('button[data-v]');if(!b)return;S.view=b.dataset.v;save();render()};
 $('#themeBtn').onclick=()=>{S.theme=S.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=S.theme;save()};
@@ -1107,7 +1152,7 @@ $('#themeBtn').onclick=()=>{S.theme=S.theme==='dark'?'light':'dark';document.doc
 (async()=>{
   await DB.init();
   const d=await DB.get();
-  if(d){S.folders=Array.isArray(d.folders)?d.folders:[];S.templates=Array.isArray(d.templates)?d.templates:[];S.view=d.view||'g3';S.theme=d.theme||'light'}
+  if(d){S.stamps=Array.isArray(d.stamps)?d.stamps:[];S.folders=Array.isArray(d.folders)?d.folders:[];S.templates=Array.isArray(d.templates)?d.templates:[];S.view=d.view||'g3';S.theme=d.theme||'light'}
   document.documentElement.dataset.theme=S.theme;
   render();
 })();
