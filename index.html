@@ -194,7 +194,8 @@ main{position:relative;z-index:1;padding:8px 18px 120px;max-width:1180px;margin:
 .lw.on{border-style:solid;border-color:#4f9dff;outline-color:rgba(20,40,80,.6);background:rgba(79,157,255,.10)}
 .lw.bar{cursor:ns-resize}
 .lw .tg{position:absolute;left:3px;top:3px;font-size:9.5px;line-height:1.3;color:#fff;background:rgba(20,26,36,.75);padding:1px 5px;border-radius:5px;white-space:nowrap;pointer-events:none}
-.lw .rz{position:absolute;right:-9px;bottom:-9px;width:20px;height:20px;border-radius:7px;background:#fff;border:1px solid rgba(30,40,55,.5);box-shadow:0 2px 6px rgba(0,0,0,.3);touch-action:none;cursor:nwse-resize}
+.lw::before{content:'';position:absolute;inset:-12px}
+.lw .rz{position:absolute;right:-26px;bottom:-26px;width:20px;height:20px;border-radius:7px;background:#fff;border:1px solid rgba(30,40,55,.5);box-shadow:0 2px 6px rgba(0,0,0,.3);touch-action:none;cursor:nwse-resize}
 .wm-name{flex:1;min-width:0;border:1px solid transparent;background:transparent;color:var(--ink);font:inherit;font-size:12px;font-weight:650;padding:5px 6px;border-radius:8px;outline:0}
 .wm-name:focus{border-color:var(--stroke-2);background:var(--glass)}
 .wm-kind{font-size:10px;color:var(--muted);border:1px solid var(--stroke);border-radius:7px;padding:2px 6px;white-space:nowrap}
@@ -978,24 +979,41 @@ function stampLib(){
 }
 
 /* ===================== 局部水印几何与拖动（一键套壳里使用） ===================== */
-function lwLimits(lw){
-  const r=U.tpl.rect,IW=Math.round(r.w),IH=Math.round(r.h),g=lwGeom({...lw,x:0,y:0},IW,IH);
-  return{mx:Math.max(0,1-g.w/IW),my:Math.max(0,1-g.h/IH)};
+/* tb：水印图里不透明部分的边界（占整张图的比例）。移动范围按这块可见部分算，
+   四周的透明留白允许移出屏幕，这样水印本体才能贴到截图边缘 */
+const TB_FULL={l:0,t:0,r:1,b:1};
+function trimBox(data){
+  return loadImg(data).then(im=>{
+    const W=im.naturalWidth,H=im.naturalHeight;if(!W||!H)return TB_FULL;
+    const c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(im,0,0);
+    let d;try{d=x.getImageData(0,0,W,H).data}catch(e){return TB_FULL}
+    let l=W,t=H,r=-1,b=-1;
+    for(let y=0;y<H;y++){const o=y*W*4;for(let i=0;i<W;i++)if(d[o+i*4+3]>8){if(i<l)l=i;if(i>r)r=i;if(y<t)t=y;if(y>b)b=y}}
+    return r<0?TB_FULL:{l:l/W,t:t/H,r:(r+1)/W,b:(b+1)/H};
+  }).catch(()=>TB_FULL);
 }
-function clampLw(lw){const L=lwLimits(lw);lw.y=Math.max(0,Math.min(L.my,lw.y||0));if(lw.kind!=='bar')lw.x=Math.max(0,Math.min(L.mx,lw.x||0));}
-function addLocal(st){
+function lwLimits(lw){
+  const r=U.tpl.rect,IW=Math.round(r.w),IH=Math.round(r.h),g=lwGeom({...lw,x:0,y:0},IW,IH),tb=lw.tb||TB_FULL;
+  const x0=-tb.l*g.w/IW,x1=(IW-tb.r*g.w)/IW,y0=-tb.t*g.h/IH,y1=(IH-tb.b*g.h)/IH;
+  return{x0,x1:Math.max(x0,x1),y0,y1:Math.max(y0,y1)};
+}
+function clampLw(lw){const L=lwLimits(lw);lw.y=Math.max(L.y0,Math.min(L.y1,lw.y||0));if(lw.kind!=='bar')lw.x=Math.max(L.x0,Math.min(L.x1,lw.x||0));}
+const toPct=(v,a,b)=>b>a?Math.round((v-a)/(b-a)*1000):0;
+const fromPct=(p,a,b)=>a+p/1000*(b-a);
+async function addLocal(st){
+  if(!st.tb){st.tb=await trimBox(st.data);save()}
   const p=st.pos||DEF[st.kind];
-  const lw={id:uid(),sid:st.id,kind:st.kind,name:st.name,data:st.data,w:st.w,h:st.h,mode:st.mode||'source-over',opacity:st.opacity??1,x:p.x??DEF.spot.x,y:p.y??DEF[st.kind].y,s:p.s??DEF.spot.s};
+  const lw={id:uid(),sid:st.id,kind:st.kind,name:st.name,data:st.data,w:st.w,h:st.h,tb:st.tb,mode:st.mode||'source-over',opacity:st.opacity??1,x:p.x??DEF.spot.x,y:p.y??DEF[st.kind].y,s:p.s??DEF.spot.s};
   clampLw(lw);U.locals.push(lw);U.sel=lw.id;renderLw();renderUse();
 }
 function renderLw(){
   const box=$('#uLw');if(!box)return;
   box.innerHTML=U.locals.map((w,i)=>{
-    const L=lwLimits(w),pct=(v,m)=>m>0?Math.round(v/m*1000):0;
+    const L=lwLimits(w);
     const sliders=w.kind==='bar'
-      ?`<label class="rng" style="flex:1 1 100%">上下 <input type="range" min="0" max="1000" value="${pct(w.y,L.my)}" data-lwy="${i}"></label>`
-      :`<label class="rng" style="flex:1 1 100%">左右 <input type="range" min="0" max="1000" value="${pct(w.x,L.mx)}" data-lwx="${i}"></label>
-        <label class="rng" style="flex:1 1 100%">上下 <input type="range" min="0" max="1000" value="${pct(w.y,L.my)}" data-lwy="${i}"></label>
+      ?`<label class="rng" style="flex:1 1 100%">上下 <input type="range" min="0" max="1000" value="${toPct(w.y,L.y0,L.y1)}" data-lwy="${i}"></label>`
+      :`<label class="rng" style="flex:1 1 100%">左右 <input type="range" min="0" max="1000" value="${toPct(w.x,L.x0,L.x1)}" data-lwx="${i}"></label>
+        <label class="rng" style="flex:1 1 100%">上下 <input type="range" min="0" max="1000" value="${toPct(w.y,L.y0,L.y1)}" data-lwy="${i}"></label>
         <label class="rng" style="flex:1 1 100%">大小 <input type="range" min="20" max="1000" value="${Math.round((w.s||.2)*1000)}" data-lws="${i}"><span data-lwsv="${i}">${Math.round((w.s||.2)*100)}%</span></label>`;
     return `<div class="wm-slot${U.sel===w.id?' on':''}" data-lwslot="${i}">
       <div class="wm-top"><img src="${w.data}" alt=""><span class="nm">${esc(w.name||kindName(w.kind))}</span><span class="wm-kind">${kindName(w.kind)}</span>
@@ -1016,14 +1034,19 @@ function renderLw(){
   $$('[data-lwdel]',box).forEach(el=>el.onclick=()=>{U.locals.splice(+el.dataset.lwdel,1);renderLw();renderUse()});
   $$('[data-lwmode]',box).forEach(el=>el.onchange=()=>{at(el).mode=el.value;renderUse()});
   $$('[data-lwop]',box).forEach(el=>el.oninput=()=>{const w=at(el);w.opacity=el.value/100;$(`[data-lwopv="${el.dataset.lwop}"]`).textContent=el.value+'%';renderUseDeb()});
-  $$('[data-lwx]',box).forEach(el=>el.oninput=()=>{const w=at(el);w.x=el.value/1000*lwLimits(w).mx;U.sel=w.id;drawOv();renderUseDeb()});
-  $$('[data-lwy]',box).forEach(el=>el.oninput=()=>{const w=at(el);w.y=el.value/1000*lwLimits(w).my;U.sel=w.id;drawOv();renderUseDeb()});
-  $$('[data-lws]',box).forEach(el=>el.oninput=()=>{const w=at(el);w.s=el.value/1000;clampLw(w);$(`[data-lwsv="${el.dataset.lws}"]`).textContent=Math.round(w.s*100)+'%';U.sel=w.id;drawOv();renderUseDeb()});
+  $$('[data-lwx]',box).forEach(el=>el.oninput=()=>{const w=at(el);const L=lwLimits(w);w.x=fromPct(+el.value,L.x0,L.x1);U.sel=w.id;drawOv();renderUseDeb()});
+  $$('[data-lwy]',box).forEach(el=>el.oninput=()=>{const w=at(el);const L=lwLimits(w);w.y=fromPct(+el.value,L.y0,L.y1);U.sel=w.id;drawOv();renderUseDeb()});
+  $$('[data-lws]',box).forEach(el=>el.oninput=()=>{const w=at(el);rescale(w,el.value/1000);clampLw(w);$(`[data-lwsv="${el.dataset.lws}"]`).textContent=Math.round(w.s*100)+'%';U.sel=w.id;drawOv();renderUseDeb()});
   drawOv();
 }
+function rescale(w,ns){
+  const r=U.tpl.rect,IW=Math.round(r.w),IH=Math.round(r.h),tb=w.tb||TB_FULL,a=lwGeom(w,IW,IH);
+  w.s=ns;const b=lwGeom(w,IW,IH);
+  w.x+=(tb.l*a.w-tb.l*b.w)/IW;w.y+=(tb.t*a.h-tb.t*b.h)/IH;
+}
 function syncLwSliders(w){
-  const i=U.locals.indexOf(w),L=lwLimits(w),f=(v,m)=>m>0?Math.round(v/m*1000):0;
-  const x=$(`[data-lwx="${i}"]`),y=$(`[data-lwy="${i}"]`);if(x)x.value=f(w.x,L.mx);if(y)y.value=f(w.y,L.my);
+  const i=U.locals.indexOf(w),L=lwLimits(w);
+  const x=$(`[data-lwx="${i}"]`),y=$(`[data-lwy="${i}"]`);if(x)x.value=toPct(w.x,L.x0,L.x1);if(y)y.value=toPct(w.y,L.y0,L.y1);
   const s=$(`[data-lws="${i}"]`),sv=$(`[data-lwsv="${i}"]`);if(s){s.value=Math.round(w.s*1000);if(sv)sv.textContent=Math.round(w.s*100)+'%'}
 }
 function drawOv(){
@@ -1032,8 +1055,9 @@ function drawOv(){
   if(!ov)return;
   const im=ov.previousElementSibling;if(!im||!im.clientWidth){ov.innerHTML='';return}
   const k=im.clientWidth/U.tpl.shell.w,r=U.tpl.rect,IW=Math.round(r.w),IH=Math.round(r.h),ox=Math.round(r.x),oy=Math.round(r.y);
-  ov.innerHTML=U.locals.map(w=>{const g=lwGeom(w,IW,IH);
-    return `<div class="lw ${w.kind}${U.sel===w.id?' on':''}" data-lwid="${w.id}" style="left:${(ox+g.x)*k}px;top:${(oy+g.y)*k}px;width:${g.w*k}px;height:${g.h*k}px"><span class="tg">${esc(w.name||'')}</span>${w.kind==='spot'?'<div class="rz"></div>':''}</div>`}).join('');
+  const vis=w=>{const g=lwGeom(w,IW,IH),tb=w.tb||TB_FULL;return{x:g.x+tb.l*g.w,y:g.y+tb.t*g.h,w:(tb.r-tb.l)*g.w,h:(tb.b-tb.t)*g.h}};
+  ov.innerHTML=U.locals.map(w=>{const g=vis(w);
+    return `<div class="lw ${w.kind}${U.sel===w.id?' on':''}" data-lwid="${w.id}" style="left:${(ox+g.x)*k}px;top:${(oy+g.y)*k}px;width:${Math.max(6,g.w*k)}px;height:${Math.max(6,g.h*k)}px"><span class="tg">${esc(w.name||'')}</span>${w.kind==='spot'?'<div class="rz"></div>':''}</div>`}).join('');
   $$('.lw',ov).forEach(el=>{
     const w=U.locals.find(x=>x.id===el.dataset.lwid);if(!w)return;
     let st=null;
@@ -1045,10 +1069,10 @@ function drawOv(){
     el.addEventListener('pointermove',e=>{
       if(!st)return;
       const dx=(e.clientX-st.px)/k/IW,dy=(e.clientY-st.py)/k/IH;
-      if(st.rz&&w.kind==='spot')w.s=Math.max(.02,Math.min(1,st.s+dx));
+      if(st.rz&&w.kind==='spot'){const tb=w.tb||TB_FULL;w.x=st.x;w.y=st.y;w.s=st.s;rescale(w,Math.max(.02,Math.min(1,st.s+dx/Math.max(.05,tb.r-tb.l))))}
       else{w.y=st.y+dy;if(w.kind!=='bar')w.x=st.x+dx}
       clampLw(w);
-      const g=lwGeom(w,IW,IH);el.style.left=(ox+g.x)*k+'px';el.style.top=(oy+g.y)*k+'px';el.style.width=g.w*k+'px';el.style.height=g.h*k+'px';
+      const g=vis(w);el.style.left=(ox+g.x)*k+'px';el.style.top=(oy+g.y)*k+'px';el.style.width=Math.max(6,g.w*k)+'px';el.style.height=Math.max(6,g.h*k)+'px';
       syncLwSliders(w);
     });
     const end=()=>{if(st){st=null;renderUse()}};
